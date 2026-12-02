@@ -102,6 +102,7 @@ export const FORMS = {
       { key: "time", label: "Time", required: true, max: 120, group: SLOT },
       { key: "ist", label: "In IST", max: 120, group: SLOT },
       { key: "duration", label: "Duration", required: true, max: 40, group: SLOT },
+      { key: "package", label: "Package", max: 120, group: PROJECT },
       { key: "message", label: "Notes", type: "longtext", group: PROJECT },
     ],
   },
