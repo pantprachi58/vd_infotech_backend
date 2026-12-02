@@ -170,11 +170,12 @@ export async function getSummary(_req, res) {
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
 
+  // Net collected per currency (minor units): amounts in different currencies are never summed together.
   const net = (match) =>
     Payment.aggregate([
       { $match: { status: { $in: ["captured", "partially_refunded", "refunded"] }, ...match } },
-      { $group: { _id: null, total: { $sum: { $subtract: ["$amount", { $ifNull: ["$refundedAmount", 0] }] } } } },
-    ]).then((r) => r[0]?.total ?? 0);
+      { $group: { _id: "$currency", total: { $sum: { $subtract: ["$amount", { $ifNull: ["$refundedAmount", 0] }] } } } },
+    ]).then((rows) => new Map(rows.map((r) => [r._id, r.total])));
 
   const [allTime, thisMonth, paidOrders, activeSubscriptions] = await Promise.all([
     net({}),
@@ -182,5 +183,8 @@ export async function getSummary(_req, res) {
     Order.countDocuments({ status: { $in: ["paid", "partially_refunded"] } }),
     Subscription.countDocuments({ status: "active" }),
   ]);
-  res.json({ data: { currency: "INR", collected: { allTime, thisMonth }, paidOrders, activeSubscriptions } });
+  // INR first, then the rest alphabetically; INR is always listed, even at zero.
+  const codes = [...new Set(["INR", ...allTime.keys()])].sort((a, b) => (a === "INR" ? -1 : b === "INR" ? 1 : a.localeCompare(b)));
+  const collected = codes.map((currency) => ({ currency, allTime: allTime.get(currency) ?? 0, thisMonth: thisMonth.get(currency) ?? 0 }));
+  res.json({ data: { collected, paidOrders, activeSubscriptions } });
 }

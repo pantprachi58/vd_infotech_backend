@@ -8,8 +8,11 @@
  *   POST /api/checkout/verify             check Checkout's signature and record the payment
  *   GET  /api/checkout/orders/:number     the confirmation page's view of one order
  *
- * The browser only ever names a package, plan and billing period: the amount
- * comes from utils/pricing.js. Payments are INR only, GST always included.
+ * The browser only ever names a package, plan, billing period and currency:
+ * the amount comes from utils/pricing.js, tax always included (GST for INR,
+ * the international tax rate otherwise). The buyer is charged in the currency
+ * they picked on the price sheet; currencies other than INR need International
+ * Payments enabled on the Razorpay account.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env.js";
@@ -24,42 +27,54 @@ import { quote } from "../utils/pricing.js";
 import { planPeriod, razorpay, razorpayConfigured, verifyCheckoutSignature } from "../utils/razorpay.js";
 import { applySubscriptionEntity, markOrderPaid, recordPayment } from "../services/billing.js";
 
-const CURRENCY = "INR";
+const HOME_CURRENCY = "INR";
 const MERCHANT_NAME = "VD Infotech";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const PHONE = /^(?:\+?91[\s-]?)?[6-9]\d{9}$/; // Indian mobile
+const INTL_PHONE = /^\+?[1-9]\d{6,14}$/; // E.164: country code + number
+const COUNTRY = /^[A-Z]{2}$/;
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const PIN = /^[1-9]\d{5}$/;
 
 const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-/** The buyer's details from the checkout form; throws 400 listing every problem. */
-function readBuyer(body) {
+/**
+ * The buyer's details from the checkout form; throws 400 listing every problem.
+ * An INR checkout is an Indian buyer (Indian mobile, PIN code, optional GSTIN);
+ * any other currency takes an international number, postal code and country.
+ */
+function readBuyer(body, currency) {
+  const domestic = currency === HOME_CURRENCY;
   const b = body?.customer ?? {};
   const a = b.address ?? {};
   const buyer = {
     name: text(b.name, 120),
     email: text(b.email, 254).toLowerCase(),
-    phone: text(b.phone, 20).replace(/[\s-]/g, ""),
+    phone: text(b.phone, 20).replace(/[\s()-]/g, ""),
     company: text(b.company, 160),
-    gstin: text(b.gstin, 15).toUpperCase(),
+    gstin: domestic ? text(b.gstin, 15).toUpperCase() : "",
     address: {
       line1: text(a.line1, 200),
       line2: text(a.line2, 200),
       city: text(a.city, 80),
       state: text(a.state, 80),
-      postalCode: text(a.postalCode, 10),
-      country: "IN",
+      postalCode: text(a.postalCode, 12),
+      country: domestic ? "IN" : text(a.country, 2).toUpperCase(),
     },
   };
 
   const errors = {};
   if (buyer.name.length < 2) errors.name = "Enter your full name.";
   if (!EMAIL.test(buyer.email)) errors.email = "Enter a valid email address.";
-  if (!PHONE.test(buyer.phone)) errors.phone = "Enter a valid 10-digit Indian mobile number.";
-  if (buyer.gstin && !GSTIN.test(buyer.gstin)) errors.gstin = "Enter a valid 15-character GSTIN, or leave it empty.";
-  if (buyer.address.postalCode && !PIN.test(buyer.address.postalCode)) errors.postalCode = "Enter a valid 6-digit PIN code.";
+  if (domestic) {
+    if (!PHONE.test(buyer.phone)) errors.phone = "Enter a valid 10-digit Indian mobile number.";
+    if (buyer.gstin && !GSTIN.test(buyer.gstin)) errors.gstin = "Enter a valid 15-character GSTIN, or leave it empty.";
+    if (buyer.address.postalCode && !PIN.test(buyer.address.postalCode)) errors.postalCode = "Enter a valid 6-digit PIN code.";
+  } else {
+    if (!INTL_PHONE.test(buyer.phone)) errors.phone = "Enter your phone number with country code, e.g. +14155550123.";
+    if (buyer.address.country && !COUNTRY.test(buyer.address.country)) errors.country = "Enter a 2-letter country code, e.g. US.";
+  }
   if (Object.keys(errors).length) throw badRequest("Please check your details", errors);
   return buyer;
 }
@@ -69,7 +84,8 @@ async function upsertCustomer(buyer) {
   const set = { name: buyer.name, phone: buyer.phone };
   if (buyer.company) set.company = buyer.company;
   if (buyer.gstin) set.gstin = buyer.gstin;
-  if (buyer.address.line1 || buyer.address.city || buyer.address.state || buyer.address.postalCode) {
+  const { line1, city, state, postalCode, country } = buyer.address;
+  if (line1 || city || state || postalCode || (country && country !== "IN")) {
     set.billingAddress = buyer.address;
   }
   return Customer.findOneAndUpdate({ email: buyer.email }, { $set: set }, { upsert: true, new: true, runValidators: true });
@@ -105,12 +121,15 @@ function snapshot(pkg, q) {
 }
 
 /**
- * One Razorpay plan per package / plan / period / amount, created on first
- * use and remembered on the package (`gateway.razorpay.plans`). A price change
- * gives a new amount and so a new plan; existing subscriptions keep theirs.
+ * One Razorpay plan per package / plan / period / currency / amount, created
+ * on first use and remembered on the package (`gateway.razorpay.plans`). A
+ * price change gives a new amount and so a new plan; existing subscriptions
+ * keep theirs. INR keys keep their original form, so plans made before other
+ * currencies were payable are still reused.
  */
 async function razorpayPlanFor(pkg, q) {
-  const key = `${q.plan}_${q.period.id}_${q.amountMinor.total}`;
+  const amountKey = q.currency === HOME_CURRENCY ? `${q.amountMinor.total}` : `${q.currency}${q.amountMinor.total}`;
+  const key = `${q.plan}_${q.period.id}_${amountKey}`;
   const known = pkg.gateway?.razorpay?.plans?.[key];
   if (known) return known;
 
@@ -119,7 +138,7 @@ async function razorpayPlanFor(pkg, q) {
     item: {
       name: `${pkg.name} – ${q.planLabel} (${q.period.label})`.slice(0, 120),
       amount: q.amountMinor.total,
-      currency: CURRENCY,
+      currency: q.currency,
       description: `${q.period.label} billing, ${q.taxLabel} included`,
     },
     notes: { package: pkg.slug, plan: q.plan, period: q.period.id },
@@ -135,6 +154,7 @@ export async function createCheckout(req, res) {
   const slug = text(req.body?.package, 120);
   const plan = text(req.body?.plan, 40);
   const period = text(req.body?.period, 40) || undefined;
+  const currency = text(req.body?.currency, 3).toUpperCase() || HOME_CURRENCY;
   if (!slug || !plan) throw badRequest("package and plan are required");
 
   const [settings, pkg] = await Promise.all([
@@ -144,16 +164,17 @@ export async function createCheckout(req, res) {
   if (!settings) throw new HttpError(503, "Package settings are missing on the server.");
   if (!pkg) throw notFound("This package is no longer available.");
 
-  const buyer = readBuyer(req.body);
-
   let q;
   try {
-    q = quote(settings, pkg, { plan, period, currency: CURRENCY, withTax: true });
+    // quote() rejects a currency that isn't in the package settings.
+    q = quote(settings, pkg, { plan, period, currency, withTax: true });
   } catch (err) {
     if (err.status === 400) throw badRequest(err.message);
     throw err;
   }
   if (q.amountMinor.total < 100) throw badRequest("This plan has no payable amount.");
+
+  const buyer = readBuyer(req.body, q.currency);
 
   const customer = await upsertCustomer(buyer);
   const item = snapshot(pkg, q);
@@ -167,16 +188,20 @@ export async function createCheckout(req, res) {
     accessToken,
     keyId: env.razorpay.keyId,
     amount: q.amountMinor.total,
-    currency: CURRENCY,
+    currency: q.currency,
     name: MERCHANT_NAME,
     description,
     // Razorpay expects the country code on the mobile number.
-    prefill: { name: buyer.name, email: buyer.email, contact: `+91${buyer.phone.slice(-10)}` },
+    prefill: {
+      name: buyer.name,
+      email: buyer.email,
+      contact: q.currency === HOME_CURRENCY ? `+91${buyer.phone.slice(-10)}` : `+${buyer.phone.replace(/^\+/, "")}`,
+    },
     notes,
   };
 
   if (q.billingType === "one_time") {
-    const rzpOrder = await razorpay.createOrder({ amount: q.amountMinor.total, currency: CURRENCY, receipt: number, notes });
+    const rzpOrder = await razorpay.createOrder({ amount: q.amountMinor.total, currency: q.currency, receipt: number, notes });
     await Order.create({
       number,
       accessToken,
