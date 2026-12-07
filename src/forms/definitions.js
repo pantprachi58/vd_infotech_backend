@@ -19,6 +19,20 @@ const contactFields = [
   { key: "phone", label: "Phone", type: "phone", required: true, group: CONTACT },
 ];
 
+/* Razorpay page per consultation plan — keep in step with `consultation.plans`
+   (payLink) in frontend/src/data/site.js. Looked up here from the package name
+   rather than taken from the request, so a visitor can't put their own link
+   into an email sent from our mailbox. */
+const CONSULTATION_PAY_LINKS = {
+  "Business Insights": "https://rzp.io/rzp/BookYourStrategySession9999",
+  "Business Elevate": "https://rzp.io/rzp/BookYourStrategySession27000",
+  "Business Pinnacle": "https://rzp.io/rzp/BookYourStrategySession55000",
+};
+
+// The form sends "Business Elevate (₹27,000 + GST as applicable)".
+const consultationPayLink = (pkg = "") =>
+  Object.entries(CONSULTATION_PAY_LINKS).find(([name]) => pkg.startsWith(name))?.[1] ?? "";
+
 export const FORMS = {
   /* Home page popup — "Let's Get Your Project Started". */
   "project-enquiry": {
@@ -93,7 +107,16 @@ export const FORMS = {
       subject: "Your strategy session request – VD Infotech",
       title: "Your strategy session is requested",
       intro: (d) =>
-        `Hi ${d.firstName},\n\nThank you for booking a strategy session with VD Infotech for ${d.date}, ${d.time}.\n\nBefore we meet, our team studies your business, competitors and current digital presence so the session is about your growth — not a generic pitch. We'll email you shortly to confirm the slot and share the Google Meet link.`,
+        `Hi ${d.firstName},\n\nThank you for booking a strategy session with VD Infotech for ${d.date}, ${d.time}.\n\n${
+          d.payLink
+            ? `Your slot is confirmed once the payment for ${d.package} is complete. If you haven't paid yet, use the "Complete payment" button below.\n\n`
+            : ""
+        }Before we meet, our team studies your business, competitors and current digital presence so the session is about your growth — not a generic pitch. We'll email you shortly to confirm the slot and share the Google Meet link.`,
+      actions: (d) => (d.payLink ? [{ label: "Complete payment", href: d.payLink }] : []),
+    },
+    // Runs after validation: the payment link always comes from the server's own map.
+    prepare: (d) => {
+      d.payLink = consultationPayLink(d.package);
     },
     fields: [
       ...contactFields,
@@ -103,6 +126,7 @@ export const FORMS = {
       { key: "ist", label: "In IST", max: 120, group: SLOT },
       { key: "duration", label: "Duration", required: true, max: 40, group: SLOT },
       { key: "package", label: "Package", max: 120, group: PROJECT },
+      { key: "payLink", label: "Payment link sent", type: "url", group: PROJECT, internal: true },
       { key: "message", label: "Notes", type: "longtext", group: PROJECT },
     ],
   },

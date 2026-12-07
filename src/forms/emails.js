@@ -89,7 +89,8 @@ export function ackEmail(form, data) {
     sections: [{ heading: "Your request", rows: sections(form.fields, data, { forVisitor: true }).flatMap((s) => s.rows) }],
     note: `Need to add something? Just reply to this email, call us on ${brand.phone} or message us on WhatsApp.`,
     actions: [
-      { label: "Chat on WhatsApp", href: `https://wa.me/${brand.whatsapp}` },
+      ...(form.ack.actions?.(data) ?? []),
+      { label: "Chat on WhatsApp", href: `https://wa.me/${brand.whatsapp}`, variant: form.ack.actions?.(data)?.length ? "secondary" : "primary" },
       { label: "Visit our website", href: brand.site, variant: "secondary" },
     ],
   };

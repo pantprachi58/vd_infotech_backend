@@ -40,6 +40,7 @@ export async function submitForm(req, res) {
   const realName = safeName(data.name ?? "");
   data.firstName = realName.split(/\s+/)[0] || "there";
   data.name = realName || data.email;
+  form.prepare?.(data);
   const meta = { submittedAt: new Date(), page: cleanPage(body.page), ip };
 
   // Attachments are saved to uploads/forms; the email carries their links.
