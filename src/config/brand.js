@@ -10,7 +10,7 @@ export const brand = {
   phone: "+91 920-573-1999",
   phoneHref: "+919205731999",
   whatsapp: "919205731999",
-  address: "Office No. 505, 5th Floor, CPL Tower 43A, IT Park, Dehradun, Uttarakhand, 248013",
+  address: "CPL Tower 43A, IT Park, Dehradun, Uttarakhand, 248013",
   hours: "Mon – Sat, 9:30 a.m – 6:30 p.m IST",
   colors: {
     red: "#DA0A03",

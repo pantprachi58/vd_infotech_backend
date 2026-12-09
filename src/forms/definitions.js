@@ -233,4 +233,11 @@ FORMS.newsletter = {
   fields: [{ key: "email", label: "Email", type: "email", required: true, group: "Subscriber" }],
 };
 
+/* Service, sub-service and market area banner form — the same ContactForm as
+   "service-enquiry", delivered to the forms mailbox instead of consultancy. */
+FORMS["service-page-enquiry"] = {
+  ...FORMS["service-enquiry"],
+  mailbox: "form",
+};
+
 export const getForm =(id) => (Object.hasOwn(FORMS, id) ? { id, ...FORMS[id] } : null);
