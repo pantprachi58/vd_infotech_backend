@@ -1,10 +1,11 @@
 import express, { Router } from "express";
-import { requireAdmin } from "../middleware/auth.js";
+import { requireAccess } from "../middleware/auth.js";
 import {
   createCategory,
   deleteCategory,
   getCategory,
   listCategories,
+  listPostCategories,
   updateCategory,
 } from "../controllers/categoryController.js";
 import { createPost, deletePost, getPost, listPosts, updatePost } from "../controllers/postController.js";
@@ -13,23 +14,28 @@ import { MAX_UPLOAD_BYTES, deleteUpload, listUploads, uploadImage } from "../con
 
 const router = Router();
 
-// Admin dashboard + media library (x-api-key)
-router.get("/stats", requireAdmin, getStats);
-router.get("/uploads", requireAdmin, listUploads);
-router.post("/uploads", requireAdmin, express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), uploadImage);
-router.delete("/uploads/:file", requireAdmin, deleteUpload);
+const posts = requireAccess("posts");
+const categories = requireAccess("categories");
+const postImages = requireAccess("postImages");
 
-// Public reads
-router.get("/categories", listCategories);
-router.get("/categories/:slug", getCategory);
-router.get("/posts", listPosts);
-router.get("/posts/:slug", getPost);
+router.get("/stats", requireAccess("dashboard"), getStats);
+router.get("/uploads", postImages, listUploads);
+router.post("/uploads", postImages, express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), uploadImage);
+router.delete("/uploads/:file", requireAccess("media"), deleteUpload);
 
-// Admin writes (x-api-key)
-router.post("/categories", requireAdmin, createCategory);
-router.route("/categories/:slug").put(requireAdmin, updateCategory).patch(requireAdmin, updateCategory).delete(requireAdmin, deleteCategory);
+// Public site requests have no key. Keyed reads must belong to the right section.
+const readCategories = requireAccess("categories", { publicRead: true });
+const readPosts = requireAccess("posts", { publicRead: true });
+router.get("/categories", readCategories, listCategories);
+router.get("/categories/:slug", readCategories, getCategory);
+router.get("/post-categories", posts, listPostCategories);
+router.get("/posts", readPosts, listPosts);
+router.get("/posts/:slug", readPosts, getPost);
 
-router.post("/posts", requireAdmin, createPost);
-router.route("/posts/:slug").put(requireAdmin, updatePost).patch(requireAdmin, updatePost).delete(requireAdmin, deletePost);
+router.post("/categories", categories, createCategory);
+router.route("/categories/:slug").put(categories, updateCategory).patch(categories, updateCategory).delete(categories, deleteCategory);
+
+router.post("/posts", posts, createPost);
+router.route("/posts/:slug").put(posts, updatePost).patch(posts, updatePost).delete(posts, deletePost);
 
 export default router;

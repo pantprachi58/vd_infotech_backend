@@ -1,6 +1,5 @@
 import { Category } from "../models/Category.js";
 import { POST_STATUSES, Post } from "../models/Post.js";
-import { isAdmin } from "../middleware/auth.js";
 import { countWords, normaliseBlocks, readMinutesFor } from "../utils/blocks.js";
 import { badRequest, notFound } from "../utils/httpError.js";
 import { slugify } from "../utils/slug.js";
@@ -58,7 +57,7 @@ async function buildFields(body, { creating }) {
  */
 export async function listPosts(req, res) {
   const { category, search, include } = req.query;
-  const admin = isAdmin(req);
+  const admin = req.adminRole;
 
   const status = admin ? req.query.status ?? "all" : "published";
   if (status !== "all" && !POST_STATUSES.includes(status)) throw badRequest(`status must be all or ${POST_STATUSES.join(", ")}`);
@@ -88,7 +87,7 @@ export async function listPosts(req, res) {
 /** GET /api/blog/posts/:slug  (?category=slug must match when given) */
 export async function getPost(req, res) {
   const filter = { slug: req.params.slug };
-  if (!isAdmin(req)) filter.status = "published";
+  if (!req.adminRole) filter.status = "published";
   if (req.query.category) filter.category = String(req.query.category).toLowerCase();
 
   const post = await Post.findOne(filter);

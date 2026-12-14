@@ -1,4 +1,3 @@
-import { isAdmin } from "../middleware/auth.js";
 import { Order } from "../models/Order.js";
 import { PACKAGE_STATUSES, Package } from "../models/Package.js";
 import { PackageSettings } from "../models/PackageSettings.js";
@@ -107,7 +106,7 @@ export async function getSettings(_req, res) {
  * Public callers only ever see published packages.
  */
 export async function listPackages(req, res) {
-  const admin = isAdmin(req);
+  const admin = req.adminRole;
   const status = admin ? req.query.status ?? "all" : "published";
   if (status !== "all" && !PACKAGE_STATUSES.includes(status)) {
     throw badRequest(`status must be all or ${PACKAGE_STATUSES.join(", ")}`);
@@ -120,7 +119,7 @@ export async function listPackages(req, res) {
 /** GET /api/packages/:slug */
 export async function getPackage(req, res) {
   const filter = { slug: req.params.slug };
-  if (!isAdmin(req)) filter.status = "published";
+  if (!req.adminRole) filter.status = "published";
   const pkg = await Package.findOne(filter);
   if (!pkg) throw notFound("Package not found");
   res.json({ data: pkg });
