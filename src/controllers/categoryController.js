@@ -11,16 +11,35 @@ function pick(body) {
   return Object.fromEntries(WRITABLE.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
 }
 
-/** Published-post count per category slug. */
-async function postCounts() {
-  const rows = await Post.aggregate([{ $match: { status: "published" } }, { $group: { _id: "$category", count: { $sum: 1 } } }]);
-  return new Map(rows.map((r) => [r._id, r.count]));
+/** The post editor and filters only need labels and slugs. */
+export async function listPostCategories(_req, res) {
+  const data = await Category.find().sort({ order: 1, name: 1 }).select("slug name -_id").lean();
+  res.json({ data });
 }
 
-/** GET /api/blog/categories */
-export async function listCategories(_req, res) {
-  const [categories, counts] = await Promise.all([Category.find().sort({ order: 1, name: 1 }), postCounts()]);
-  res.json({ data: categories.map((c) => ({ ...c.toJSON(), count: counts.get(c.slug) ?? 0 })) });
+/** GET /api/blog/categories. Only category managers see totals including drafts. */
+export async function listCategories(req, res) {
+  const includeTotals = Boolean(req.adminRole);
+  const [categories, rows] = await Promise.all([
+    Category.find().sort({ order: 1, name: 1 }),
+    Post.aggregate([
+      ...(!includeTotals ? [{ $match: { status: "published" } }] : []),
+      {
+        $group: {
+          _id: "$category",
+          count: { $sum: { $cond: [{ $eq: ["$status", "published"] }, 1, 0] } },
+          total: { $sum: 1 },
+        },
+      },
+    ]),
+  ]);
+  const counts = new Map(rows.map((r) => [r._id, r]));
+  res.json({
+    data: categories.map((c) => {
+      const { count = 0, total = 0 } = counts.get(c.slug) ?? {};
+      return { ...c.toJSON(), count, ...(includeTotals ? { total } : {}) };
+    }),
+  });
 }
 
 /** GET /api/blog/categories/:slug */
