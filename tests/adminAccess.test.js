@@ -52,7 +52,6 @@ test("Express rejects cross-role requests before reaching the database", async (
   }
   for (const key of [env.adminApiKey, env.superAdminApiKey]) {
     await check(key, "GET", "blog/stats", 403);
-    await check(key, "DELETE", "blog/uploads/example.png", 403);
     await check(key, "GET", "forms/_health", 403);
   }
   for (const path of ["payments/summary", "payments/orders", "payments/orders/VD-261121-7KQ2XM"]) {
@@ -67,7 +66,11 @@ test("Express rejects cross-role requests before reaching the database", async (
   await check(env.superAdminApiKey, "PUT", "packages/reorder", 403);
   await check(env.superAdminApiKey, "POST", "packages/sample/duplicate", 403);
   await check(env.adminApiKey, "GET", "blog/post-categories", 403);
+  await check(env.adminApiKey, "GET", "blog/uploads", 403);
   await check(env.adminApiKey, "POST", "blog/uploads", 403);
+  await check(env.adminApiKey, "DELETE", "blog/uploads/example.png", 403);
+  await check(null, "DELETE", "blog/uploads/example.png", 401);
+  await check(env.superAdminApiKey, "DELETE", "blog/uploads/invalid.txt", 400);
   // Authorized writes reach the controllers and fail validation on empty bodies.
   await check(env.superAdminApiKey, "POST", "blog/posts", 400);
   await check(env.superAdminApiKey, "POST", "blog/categories", 400);

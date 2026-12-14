@@ -21,7 +21,7 @@ const postImages = requireAccess("postImages");
 router.get("/stats", requireAccess("dashboard"), getStats);
 router.get("/uploads", postImages, listUploads);
 router.post("/uploads", postImages, express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), uploadImage);
-router.delete("/uploads/:file", requireAccess("media"), deleteUpload);
+router.delete("/uploads/:file", postImages, deleteUpload);
 
 // Public site requests have no key. Keyed reads must belong to the right section.
 const readCategories = requireAccess("categories", { publicRead: true });
