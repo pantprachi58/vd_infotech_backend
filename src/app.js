@@ -8,6 +8,7 @@ import blogRoutes from "./routes/blogRoutes.js";
 import packageRoutes from "./routes/packageRoutes.js";
 import checkoutRoutes from "./routes/checkoutRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import { razorpayWebhook } from "./controllers/paymentController.js";
 import formRoutes, { formBodyParser } from "./routes/formRoutes.js";
 import { submitForm } from "./controllers/formController.js";
@@ -19,6 +20,7 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
+  if (env.adminProxyHops > 0) app.set("trust proxy", env.adminProxyHops);
   app.use(helmet());
   app.use(cors({ origin: env.corsOrigins }));
   // Razorpay signs the exact bytes it sends, so its webhook reads the raw
@@ -57,6 +59,7 @@ export function createApp() {
   );
 
   app.use("/api/blog", blogRoutes);
+  app.use("/api/admin", adminRoutes);
   app.use("/api/packages", packageRoutes);
   app.use("/api/checkout", checkoutRoutes);
   app.use("/api/payments", paymentRoutes);

@@ -7,8 +7,8 @@ export const env = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
-  adminApiKey: process.env.ADMIN_API_KEY?.trim() || "",
-  superAdminApiKey: process.env.SUPER_ADMIN_API_KEY?.trim() || "",
+  adminSiteUrl: process.env.ADMIN_SITE_URL || "",
+  adminProxyHops: Number(process.env.ADMIN_TRUST_PROXY_HOPS) || 0,
   revalidateUrl: process.env.FRONTEND_REVALIDATE_URL || "",
   revalidateSecret: process.env.REVALIDATE_SECRET || "",
   isProduction: process.env.NODE_ENV === "production",

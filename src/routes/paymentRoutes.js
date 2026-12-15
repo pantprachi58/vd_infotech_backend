@@ -1,14 +1,12 @@
 import { Router } from "express";
 import { requireAccess } from "../middleware/auth.js";
-import { getOrder, getSummary, listOrders } from "../controllers/paymentController.js";
+import { getOrder, getSummary, listOrders, updateOrderNotes } from "../controllers/paymentController.js";
 
-// Admin only. The Razorpay webhook is mounted separately in app.js, because it
-// needs the raw request body for its signature check.
 const router = Router();
-
-router.use(requireAccess("payments"));
-router.get("/summary", getSummary);
-router.get("/orders", listOrders);
-router.get("/orders/:number", getOrder);
+const view = requireAccess("payments.view");
+router.get("/summary", view, getSummary);
+router.get("/orders", view, listOrders);
+router.get("/orders/:number", view, getOrder);
+router.patch("/orders/:number/notes", requireAccess("payments.manage"), updateOrderNotes);
 
 export default router;

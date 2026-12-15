@@ -7,6 +7,9 @@ export function notFoundHandler(req, res) {
 
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, _req, res, _next) {
+  if (err instanceof mongoose.Error.VersionError) {
+    return res.status(409).json({ error: "This record changed. Reload it and try again." });
+  }
   if (err instanceof mongoose.Error.ValidationError) {
     const details = Object.fromEntries(Object.entries(err.errors).map(([k, v]) => [k, v.message]));
     return res.status(400).json({ error: "Validation failed", details });

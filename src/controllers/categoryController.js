@@ -3,6 +3,8 @@ import { Post } from "../models/Post.js";
 import { badRequest, conflict, notFound } from "../utils/httpError.js";
 import { slugify } from "../utils/slug.js";
 import { revalidateFrontend } from "../utils/revalidate.js";
+import { audit } from "../services/adminSecurity.js";
+import { hasPermission } from "../middleware/auth.js";
 
 const WRITABLE = ["slug", "name", "tagline", "order", "featured", "featuredOrder"];
 
@@ -19,7 +21,7 @@ export async function listPostCategories(_req, res) {
 
 /** GET /api/blog/categories. Only category managers see totals including drafts. */
 export async function listCategories(req, res) {
-  const includeTotals = Boolean(req.adminRole);
+  const includeTotals = hasPermission(req.admin, "blogs.view");
   const [categories, rows] = await Promise.all([
     Category.find().sort({ order: 1, name: 1 }),
     Post.aggregate([
@@ -55,6 +57,7 @@ export async function createCategory(req, res) {
   const fields = pick(req.body);
   if (!fields.slug && fields.name) fields.slug = slugify(fields.name);
   const category = await Category.create(fields);
+  await audit(req, "categories", "category_created", "Created blog category", { entity: category.id, metadata: { slug: category.slug } });
   revalidateFrontend();
   res.status(201).json({ data: category });
 }
@@ -67,7 +70,8 @@ export async function updateCategory(req, res) {
   const oldSlug = category.slug;
   category.set(pick(req.body));
   await category.save();
-  if (category.slug !== oldSlug) await Post.updateMany({ category: oldSlug }, { category: category.slug });
+  if (category.slug !== oldSlug) await Post.updateMany({ category: oldSlug }, { $set: { category: category.slug }, $inc: { __v: 1 } });
+  await audit(req, "categories", "category_updated", "Updated blog category", { entity: category.id, metadata: { oldSlug, slug: category.slug } });
 
   revalidateFrontend();
   res.json({ data: category });
@@ -82,6 +86,7 @@ export async function deleteCategory(req, res) {
   if (inUse) throw conflict(`${inUse} post(s) still belong to this category; move or delete them first`);
 
   await category.deleteOne();
+  await audit(req, "categories", "category_deleted", "Deleted blog category", { entity: category.id, metadata: { slug: category.slug } });
   revalidateFrontend();
   res.status(204).end();
 }

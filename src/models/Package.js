@@ -112,7 +112,7 @@ const packageSchema = new Schema(
     // e.g. { razorpay: { plans: { "starter:monthly:INR": "plan_xxx" } } }.
     gateway: { type: Schema.Types.Mixed, default: undefined },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 packageSchema.index({ status: 1, order: 1 });

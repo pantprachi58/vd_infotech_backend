@@ -1,5 +1,7 @@
 import { Category } from "../models/Category.js";
 import { Post } from "../models/Post.js";
+import { hasPermission } from "../middleware/auth.js";
+import { AdminAudit } from "../models/Admin.js";
 
 // The activity chart covers at least the last 12 months, stretching back to
 // the oldest published post (at most 24) so an older blog never charts empty.
@@ -28,11 +30,11 @@ function monthKeys(count, now = new Date()) {
  * round trip: totals, posts per category, publishing per month and the most
  * recently edited posts.
  */
-export async function getStats(_req, res) {
+export async function blogStatistics({ includeCategories }) {
   const months = monthKeys(await activityMonths());
   const since = new Date(`${months[0]}-01T00:00:00Z`);
 
-  const [totals, byCategory, byMonth, categories, recent] = await Promise.all([
+  const [totals, byCategory, legacyMonths, publishEvents, categories, recent] = await Promise.all([
     Post.aggregate([
       {
         $group: {
@@ -40,12 +42,15 @@ export async function getStats(_req, res) {
           total: { $sum: 1 },
           published: { $sum: { $cond: [{ $eq: ["$status", "published"] }, 1, 0] } },
           drafts: { $sum: { $cond: [{ $eq: ["$status", "draft"] }, 1, 0] } },
+          pending: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+          approved: { $sum: { $cond: [{ $eq: ["$status", "approved"] }, 1, 0] } },
+          unsubmitted: { $sum: { $cond: [{ $eq: ["$status", "unsubmitted"] }, 1, 0] } },
           words: { $sum: "$words" },
           readMinutes: { $avg: "$readMinutes" },
         },
       },
     ]),
-    Post.aggregate([
+    includeCategories ? Post.aggregate([
       {
         $group: {
           _id: "$category",
@@ -53,26 +58,33 @@ export async function getStats(_req, res) {
           published: { $sum: { $cond: [{ $eq: ["$status", "published"] }, 1, 0] } },
         },
       },
-    ]),
+    ]) : [],
     Post.aggregate([
-      { $match: { status: "published", date: { $gte: since } } },
+      { $match: { status: "published", publishedAt: null, date: { $gte: since } } },
       { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$date", timezone: "UTC" } }, count: { $sum: 1 } } },
     ]),
-    Category.find().sort({ order: 1, name: 1 }),
+    AdminAudit.aggregate([
+      { $match: { type: "blog_published", createdAt: { $gte: since } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$createdAt", timezone: "UTC" } }, count: { $sum: 1 } } },
+    ]),
+    includeCategories ? Category.find().sort({ order: 1, name: 1 }) : [],
     Post.find().select("-blocks").sort({ updatedAt: -1 }).limit(6),
   ]);
 
   const t = totals[0] ?? { total: 0, published: 0, drafts: 0, words: 0, readMinutes: 0 };
   const counts = new Map(byCategory.map((r) => [r._id, r]));
-  const perMonth = new Map(byMonth.map((r) => [r._id, r.count]));
+  const perMonth = new Map(legacyMonths.map((r) => [r._id, r.count]));
+  for (const { _id, count } of publishEvents) perMonth.set(_id, (perMonth.get(_id) ?? 0) + count);
 
-  res.json({
-    data: {
+  return {
       totals: {
         posts: t.total,
         published: t.published,
         drafts: t.drafts,
-        categories: categories.length,
+        pending: t.pending ?? 0,
+        approved: t.approved ?? 0,
+        unsubmitted: t.unsubmitted ?? 0,
+        ...(includeCategories && { categories: categories.length }),
         words: t.words,
         avgReadMinutes: Math.round((t.readMinutes || 0) * 10) / 10,
       },
@@ -84,6 +96,9 @@ export async function getStats(_req, res) {
       })),
       byMonth: months.map((month) => ({ month, count: perMonth.get(month) ?? 0 })),
       recent,
-    },
-  });
+  };
+}
+
+export async function getStats(req, res) {
+  res.json({ data: await blogStatistics({ includeCategories: hasPermission(req.admin, "categories.manage") }) });
 }

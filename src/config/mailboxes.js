@@ -11,6 +11,7 @@ const MAILBOXES = {
   consult: { prefix: "CONSULT", label: "Consultancy" },
   form: { prefix: "FORM", label: "Website forms" },
   career: { prefix: "CAREER", label: "Careers" },
+  admin: { prefix: "ADMIN", label: "Admin accounts" },
 };
 
 export const MAILBOX_IDS = Object.keys(MAILBOXES);

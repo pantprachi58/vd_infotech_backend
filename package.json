@@ -11,7 +11,10 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
     "start": "node --env-file-if-exists=.env src/server.js",
+    "migrate:admin": "npm run seed:admin --",
+    "test": "node --test",
     "seed": "node --env-file-if-exists=.env src/seed/seed.js",
+    "seed:admin": "node --env-file-if-exists=.env src/seed/migrateAdmin.js",
     "seed:fresh": "node --env-file-if-exists=.env src/seed/seed.js --fresh",
     "seed:packages": "node --env-file-if-exists=.env src/seed/seedPackages.js",
     "seed:packages:fresh": "node --env-file-if-exists=.env src/seed/seedPackages.js --fresh"

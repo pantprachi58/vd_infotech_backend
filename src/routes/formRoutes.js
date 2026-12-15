@@ -8,8 +8,8 @@ export const formBodyParser = express.json({ limit: "8mb" });
 
 const router = Router();
 
-// Admin: checks the SMTP login of every mailbox — GET /api/forms/_health (x-api-key)
-router.get("/_health", requireAccess("forms"), async (_req, res) => {
+// Admin: checks the SMTP login of every mailbox — GET /api/forms/_health
+router.get("/_health", requireAccess("settings.manage"), async (_req, res) => {
   res.json({ data: await verifyMailboxes() });
 });
 

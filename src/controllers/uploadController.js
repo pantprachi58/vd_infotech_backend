@@ -3,6 +3,7 @@ import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { badRequest, notFound } from "../utils/httpError.js";
 import { slugify } from "../utils/slug.js";
+import { audit } from "../services/adminSecurity.js";
 
 /* Uploaded images live on disk next to the API and are served at /uploads/blog. */
 export const UPLOAD_DIR = path.resolve("uploads", "blog");
@@ -34,6 +35,7 @@ export async function uploadImage(req, res) {
 
   await mkdir(UPLOAD_DIR, { recursive: true });
   await writeFile(path.join(UPLOAD_DIR, file), body);
+  await audit(req, "media", "media_uploaded", "Uploaded blog image", { entity: file });
   res.status(201).json({ data: { file, url: `${UPLOAD_URL}/${file}`, size: body.length } });
 }
 
@@ -65,5 +67,6 @@ export async function deleteUpload(req, res) {
     if (err.code === "ENOENT") throw notFound("File not found");
     throw err;
   }
+  await audit(req, "media", "media_deleted", "Deleted blog image", { entity: file });
   res.status(204).end();
 }

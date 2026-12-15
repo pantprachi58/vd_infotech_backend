@@ -12,6 +12,7 @@ import { Subscription } from "../models/Subscription.js";
 import { WebhookEvent } from "../models/WebhookEvent.js";
 import { badRequest, notFound } from "../utils/httpError.js";
 import { razorpay, verifyWebhookSignature } from "../utils/razorpay.js";
+import { audit } from "../services/adminSecurity.js";
 import {
   applySubscriptionEntity,
   findOrderByGatewayId,
@@ -165,7 +166,7 @@ export async function getOrder(req, res) {
 }
 
 /** GET /api/payments/summary */
-export async function getSummary(_req, res) {
+export async function paymentSummary() {
   const monthStart = new Date();
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
@@ -186,5 +187,18 @@ export async function getSummary(_req, res) {
   // INR first, then the rest alphabetically; INR is always listed, even at zero.
   const codes = [...new Set(["INR", ...allTime.keys()])].sort((a, b) => (a === "INR" ? -1 : b === "INR" ? 1 : a.localeCompare(b)));
   const collected = codes.map((currency) => ({ currency, allTime: allTime.get(currency) ?? 0, thisMonth: thisMonth.get(currency) ?? 0 }));
-  res.json({ data: { collected, paidOrders, activeSubscriptions } });
+  return { collected, paidOrders, activeSubscriptions };
+}
+
+export async function getSummary(_req, res) {
+  res.json({ data: await paymentSummary() });
+}
+
+export async function updateOrderNotes(req, res) {
+  const notes = req.body?.notes;
+  if (typeof notes !== "string" || notes.length > 2000) throw badRequest("Enter up to 2000 characters for the internal notes");
+  const order = await Order.findOneAndUpdate({ number: req.params.number }, { $set: { notes: notes.trim() } }, { new: true });
+  if (!order) throw notFound("Order not found");
+  await audit(req, "payments", "payment_notes_updated", "Updated internal order notes", { entity: order.number });
+  res.json({ data: { notes: order.notes } });
 }

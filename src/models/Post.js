@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { SLUG_PATTERN } from "../utils/slug.js";
 
-export const POST_STATUSES = ["published", "draft"];
+export const POST_STATUSES = ["unsubmitted", "draft", "pending", "approved", "published"];
 
 const postSchema = new mongoose.Schema(
   {
@@ -20,11 +20,12 @@ const postSchema = new mongoose.Schema(
     words: { type: Number, default: 0 },
     readMinutes: { type: Number, default: 1, min: 1 },
     status: { type: String, enum: POST_STATUSES, default: "published", index: true },
+    publishedAt: Date,
     // SEO overrides; the site falls back to title / excerpt.
     metaTitle: { type: String, trim: true },
     metaDescription: { type: String, trim: true },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 postSchema.index({ status: 1, date: -1, _id: -1 });
